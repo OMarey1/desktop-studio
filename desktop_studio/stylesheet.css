@@ -1,0 +1,10 @@
+#panel.studio-bay { background-color: rgba(16,20,40,0.16); padding: 0 8px; font-weight: 600; }
+#panel.studio-bay .panel-button { border-radius: 16px; -natural-hpadding: 9px; -minimum-hpadding: 4px; }
+#panel.studio-bay .panel-button:hover { background-color: rgba(255,255,255,0.18); }
+#panel.studio-bay .system-status-icon { padding: 0 3px; }
+
+.bay-glass_quick .quick-settings { border-radius: 26px; padding: 14px; }
+.bay-glass_quick .quick-toggle { border-radius: 20px; }
+.bay-glass_notifications .notification-banner { border-radius: 22px; padding: 12px; }
+.bay-glass_menus .popup-menu-content { border-radius: 21px; padding: 10px; }
+.bay-glass_menus .popup-menu-item { border-radius: 12px; }
