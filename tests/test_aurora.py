@@ -61,3 +61,48 @@ class AuroraTest(unittest.TestCase):
                 f["animated_dock"]=True
                 with self.assertRaisesRegex(ValueError,"Choose"):
                     e.extra.prepare(f,print)
+
+    def test_cached_shell_requires_exact_files(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ", {
+                "XDG_STATE_HOME":tmp+"/state", "XDG_CACHE_HOME":tmp+"/cache",
+                "XDG_DATA_HOME":tmp+"/data", "XDG_CONFIG_HOME":tmp+"/config"}):
+            engine = create_engine()
+            with patch.object(engine.platform, "shell_version", return_value="50"):
+                def prepare():
+                    return engine.extra.prepare(aurora()["features"], print)[WIDGET]
+                source = prepare()
+                unexpected = source/"extra.js"
+                unexpected.touch()
+                with self.assertRaisesRegex(RuntimeError, "verification"):
+                    prepare()
+                unexpected.unlink()
+                metadata = source/"metadata.json"
+                metadata.write_text("{}")
+                with self.assertRaisesRegex(RuntimeError, "verification"):
+                    prepare()
+
+    def test_staged_marker_and_failed_swap_leave_old_files(self):
+        import os
+        from pathlib import Path
+        from desktop_studio.assets import Assets, MARKER
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assets = Assets(root/"data", root/"cache")
+            target = root/"installed"
+            src = root/"source"
+            src.mkdir()
+            (src/"module").write_text("old")
+            assets._replace_owned(target, src)
+            (src/"module").write_text("new")
+            (src/MARKER).symlink_to(target/"module")
+            with self.assertRaisesRegex(RuntimeError, "marker"):
+                assets._replace_owned(target, src)
+            (src/MARKER).unlink()
+            rename = os.rename
+            def interrupt(old, new):
+                if old.name == "new":
+                    raise OSError("simulated swap failure")
+                return rename(old,new)
+            with patch("os.rename", side_effect=interrupt), self.assertRaises(OSError):
+                assets._replace_owned(target, src)
+            self.assertEqual((target/"module").read_text(), "old")

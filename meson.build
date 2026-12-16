@@ -1,4 +1,4 @@
-project('desktop-studio', version: '0.2.0-rc.1', license: 'GPL-3.0-or-later')
+project('desktop-studio', version: '0.2.0', license: 'GPL-3.0-or-later')
 python = find_program('python3')
 base = meson.project_source_root()
 test('unit', python, args: ['-m','unittest','discover','-s','tests'], workdir: base)

@@ -44,12 +44,29 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else "absent"
 
 def restore(previous):
-    if previous.parent != base or not previous.name.startswith("rollback-") or not (previous/"complete").is_file():
+    if (previous.parent != base or not previous.name.startswith("rollback-")
+            or previous.is_symlink() or not previous.is_dir()):
         raise SystemExit("Incomplete rollback copy")
-    manifest = previous/"manifest.json"
-    saved = json.loads(manifest.read_text()) if manifest.exists() else {}
-    if saved and any(digest(previous/k)!=saved[k] for k in targets):
-        raise SystemExit("Rollback file failed verification")
+    try:
+        for name in ("complete", "manifest.json"):
+            item = previous/name
+            if item.is_symlink() or not item.is_file():
+                raise ValueError("Missing rollback metadata")
+        saved = json.loads((previous/"manifest.json").read_text())
+        if not isinstance(saved, dict) or set(saved) != set(targets) | {"state"}:
+            raise ValueError("Incomplete rollback manifest")
+        for name, expected in saved.items():
+            if not isinstance(expected, str) or (expected != "absent" and
+                    (len(expected) != 64 or any(c not in "0123456789abcdef" for c in expected))):
+                raise ValueError("Invalid rollback checksum")
+            if name in targets:
+                item = previous/name
+                if item.is_symlink() or (item.exists() and not item.is_file()):
+                    raise ValueError("Unsafe rollback file")
+                if digest(item) != expected:
+                    raise ValueError("Rollback file failed verification")
+    except (OSError, ValueError) as error:
+        raise SystemExit("Invalid rollback copy: " + str(error)) from error
     if current.exists() and digest(current)!=saved.get("state") and json.loads(current.read_text()).get("touched"):
         raise SystemExit("Restore original before rolling back the application.")
     for k,p in targets.items():

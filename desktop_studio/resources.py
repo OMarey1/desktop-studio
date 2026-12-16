@@ -27,6 +27,8 @@ BIND = MEDIA + "/desktop-studio/"
 THEME = "StudioBay"
 HERE = Path(__file__).parent
 WIDGETS = ("clock","calendar","weather","panel_style","studio_dock")
+SHELL_METADATA = {"name":"Desktop Studio • Bay","description":"Panel and desktop widgets",
+                  "uuid":WIDGET,"shell-version":["50"],"version":2}
 MODULES = ("extension.js","stylesheet.css","dock.js","motion.js","lens.js")
 
 
@@ -168,11 +170,16 @@ class Resources:
                     else:
                         for name in MODULES:
                             shutil.copy2(HERE/name,src)
-                        atomic_json(src/"metadata.json",{"name":"Desktop Studio • Bay","description":"Panel and desktop widgets",
-                                    "uuid":WIDGET,"shell-version":["50"],"version":2})
+                        atomic_json(src/"metadata.json", SHELL_METADATA)
                     os.rename(src,prepared)
-            if key==WIDGET and any(checksum(prepared/n)!=checksum(HERE/n) for n in MODULES):
-                raise RuntimeError("Studio extension cache verification failed")
+            if key == WIDGET:
+                files = {*MODULES, "metadata.json"}
+                if (prepared.is_symlink() or not prepared.is_dir()
+                        or {p.name for p in prepared.iterdir()} != files
+                        or any((prepared/n).is_symlink() or not (prepared/n).is_file() for n in files)
+                        or any(checksum(prepared/n) != checksum(HERE/n) for n in MODULES)
+                        or (prepared/"metadata.json").read_bytes() != json.dumps(SHELL_METADATA, indent=2, sort_keys=True).encode()):
+                    raise RuntimeError("Studio extension cache verification failed")
             sources[key] = prepared
         return sources
 

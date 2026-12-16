@@ -1,17 +1,17 @@
 ![Desktop Studio — Shape your desktop. Keep a way back.](assets/identity/hero.png)
 
 [![Checks](https://github.com/OMarey1/desktop-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/OMarey1/desktop-studio/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/v0.2.0--rc.1-prerelease-7057cb)](https://github.com/OMarey1/desktop-studio/releases/tag/v0.2.0-rc.1)
+[![Release](https://img.shields.io/badge/v0.2.0-stable-7057cb)](https://github.com/OMarey1/desktop-studio/releases/tag/v0.2.0)
 [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-276dcb)](LICENSE)
 ![Ubuntu 26.04 · GNOME 50 · Wayland](https://img.shields.io/badge/Ubuntu%2026.04-GNOME%2050%20%C2%B7%20Wayland-e95420)
 
 **Desktop Studio** brings Mac-inspired shortcuts, styling and motion to your Linux desktop. Choose individual changes in a native GTK app, see what will change, and keep an offline path back to your original settings.
 
-[Install](#install-from-source) · [Recover](#go-back) · [Roadmap](ROADMAP.md) · [Report an issue](https://github.com/OMarey1/desktop-studio/issues/new/choose) · [Build](docs/development.md)
+[Install](#install-v020) · [Recover](#go-back) · [Roadmap](ROADMAP.md) · [Report an issue](https://github.com/OMarey1/desktop-studio/issues/new/choose) · [Build](docs/development.md)
 
-> **Development preview.** The new defaults preserve Ubuntu Dock, wallpaper, button placement and language switching. Legacy Shell effects can cause lag or missing icons. Leave them off on your daily desktop. No stable release has been published.
+> **Ubuntu 26.04 · GNOME 50 · Wayland.** The new defaults preserve Ubuntu Dock, wallpaper, button placement and language switching. Legacy Shell effects can cause lag or missing icons. Leave them off on your daily desktop. See [tested configurations and limitations](docs/release.md).
 
-## Aurora · v0.2.0-rc.1
+## Aurora · v0.2.0
 
 ![Studio Dock at 1.4× magnification over a striped test background](docs/aurora.png)
 
@@ -39,20 +39,20 @@ The actual settings window in an isolated Ubuntu session. This sequence shows se
 
 **Apply all** loads Golden Gate. It leaves experimental options off. If you have an active legacy profile, switching presets can remove its effects. Export a private recovery archive first.
 
-## Install the release candidate
+## Install v0.2.0
 
-Download the user archive and SHA256SUMS from [Aurora RC 1](https://github.com/OMarey1/desktop-studio/releases/tag/v0.2.0-rc.1) into an empty folder. Check the requirements below first. For a fresh install, run these commands in that folder. Stop if verification fails.
+Download the user archive and SHA256SUMS from [Aurora v0.2.0](https://github.com/OMarey1/desktop-studio/releases/tag/v0.2.0) into an empty folder. Check the requirements below first. For a fresh install, run these commands in that folder. Stop if verification fails.
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS &&
-tar -xzf desktop-studio-0.2.0-rc.1-user.tar.gz &&
-cd desktop-studio-0.2.0-rc.1 &&
+tar -xzf desktop-studio-0.2.0-user.tar.gz &&
+cd desktop-studio-0.2.0 &&
 python3 install.py
 ```
 
 ## Install from source
 
-Use Ubuntu 26.04 with GNOME 50 on Wayland. Use your normal user account. This preview targets the standard Ubuntu desktop with Python 3, PyGObject, GTK 4, libadwaita, dconf, GSettings and a systemd user session. Only install from a checkout you trust.
+Use Ubuntu 26.04 with GNOME 50 on Wayland. Use your normal user account. This release targets the standard Ubuntu desktop with Python 3, PyGObject, GTK 4, libadwaita, dconf, GSettings and a systemd user session. Only install from a checkout you trust.
 
 ```sh
 python3 -m desktop_studio --doctor
@@ -63,7 +63,7 @@ python3 install.py
 
 Select **Golden Gate Lite** for a first run, click **Apply selected** and review the changes. Try **Super + /** and type a calculation such as `6 * 7`. Press Enter to copy, Escape to close, or press the shortcut again to dismiss. Overview shows the assigned shortcut if another app already uses that key.
 
-**Upgrading from the prototype?** Read [migration and rollback](docs/recovery.md) before running `python3 install.py --migrate`. The installer changes launchers only after staging a versioned build. Installation does not apply a desktop profile.
+**Already using Desktop Studio?** Read [migration and rollback](docs/recovery.md) before running `python3 install.py --migrate`. The installer changes launchers only after staging a versioned build. Installation does not apply a desktop profile.
 
 ## Go back
 

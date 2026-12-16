@@ -57,7 +57,7 @@ class Assets:
 
     def owned(self, path):
         marker = Path(path) / MARKER
-        return not Path(path).is_symlink() and marker.is_file() and marker.read_text().strip() == APP_ID
+        return not Path(path).is_symlink() and not marker.is_symlink() and marker.is_file() and marker.read_text().strip() == APP_ID
 
     def download(self, url, filename, report):
         destination = self.cache / filename
@@ -147,13 +147,23 @@ class Assets:
             temporary = Path(temporary)
             if source is not None:
                 shutil.copytree(source, temporary / "new", symlinks=True)
-                (temporary / "new" / MARKER).write_text(APP_ID + "\n")
+                marker = temporary / "new" / MARKER
+                if marker.is_symlink():
+                    raise RuntimeError("Linked ownership marker in staged files")
+                marker.write_text(APP_ID + "\n")
             if target.exists() or target.is_symlink():
                 if not self.owned(target):
                     raise RuntimeError(f"Will not replace an independently installed asset: {target.name}")
                 os.rename(target, temporary / "old")
             if source is not None:
-                os.rename(temporary / "new", target)
+                try:
+                    os.rename(temporary / "new", target)
+                except OSError:
+                    # TemporaryDirectory will remove the old tree on exit.
+                    # Return it before propagating a failed installation.
+                    if (temporary / "old").exists() and not os.path.lexists(target):
+                        os.rename(temporary / "old", target)
+                    raise
             directory = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
             try:
                 os.fsync(directory)

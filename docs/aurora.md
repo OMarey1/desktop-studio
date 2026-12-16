@@ -55,6 +55,10 @@ Use `python3 -m tests.shell_isolated --gpu --idle` for two 12-second samples of 
 
 ### Duplicate dock and gesture diagnostics
 
+Run `python3 -m tests.shell_isolated --gpu --launch-studio` to install into a temporary home, start GNOME on a private bus, then open the real settings app. Repeat with `STUDIO_TEST_AUTOHIDE=1` for a floating native dock. The probe checks every sampled frame for simultaneously mapped, visible dock actors, verifies that the window appears once in the app list and checks Ubuntu Dock after restore. This measures scene state, not the number of physical pixels visible behind a window.
+
+In RC.1 the dock could lose its allocation between notification and an idle callback. A rebuild now retains the native visibility guard on the same monitor. Studio hands off when the replacement maps with nonzero dimensions. If it cannot fit, the native dock is released.
+
 The bottom-dock test uses 36 px Ubuntu icons, floating mode and a second show request after Studio has taken over. Only containers on displays with a working Studio Dock are held hidden. Visibility monitoring ends on teardown. Run `python3 -m tests.shell_isolated --gpu --shutdown` to end the isolated session with Studio still active and check its log for disposed actors.
 
 On GNOME Shell 50.1 an Overview swipe ending at zero progress can report `Invalid overview shown transition from HIDDEN to HIDING`. Run `python3 -m tests.gesture_isolated` for a disposable session with a test observer and no Desktop Studio. The observer calls the installed GNOME handlers directly with zero progress. The update returns before the state enters SHOWING, then the end handler requests HIDING from HIDDEN. This reproduces the exception independently of Studio. It does not identify the physical input sequence or prove that every swipe failure has the same cause. Studio leaves GNOME gesture handlers intact.

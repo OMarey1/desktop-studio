@@ -10,7 +10,7 @@ import * as AppFavorites from 'resource:///org/gnome/shell/ui/appFavorites.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Lens} from './lens.js';
 import * as DND from 'resource:///org/gnome/shell/ui/dnd.js';
-import {layout,step,overlaps,favoriteIndex} from './motion.js';
+import {layout,step,overlaps,favoriteIndex,dockSize} from './motion.js';
 
 export class StudioDock {
     constructor(options, owner=null, monitorIndex=null) {
@@ -90,6 +90,7 @@ export class StudioDock {
     reconfigure() {
         for (const dock of this.secondary) dock.destroy();
         this.secondary=[];
+        this.releaseNative();
         this.refresh();
         this.addDisplays();
         this.queueTargets();
@@ -109,7 +110,7 @@ export class StudioDock {
 
     syncTargets() {
         const active=new Set();
-        const docks=[this,...this.secondary].filter(d=>d.ready && d.root?.has_allocation());
+        const docks=[this,...this.secondary].filter(d=>d.ready && d.root);
         for (const dock of docks) {
             dock.windowItems=[];
             for (const item of dock.items) {
@@ -231,6 +232,7 @@ export class StudioDock {
 
     nativeDock() {
         if (!this.ready || (this.inOverview && !this.adjustment)) return;
+        this.nativeMonitor=this.monitor?.index;
         for (const actor of Main.layoutManager.uiGroup.get_children()) {
             if (actor.name !== 'dashtodockContainer' || this.hidden.has(actor)) continue;
             if ((actor.monitorIndex ?? Main.layoutManager.primaryIndex)!==this.monitor?.index) continue;
@@ -239,7 +241,7 @@ export class StudioDock {
             // Ubuntu Dock can be shown again after initial allocation. Keep
             // only the corresponding actor hidden while we own the desktop.
             const guard = actor.connect('notify::visible',()=>{
-                if (actor.visible && this.ready && this.hidden.has(actor))
+                if (actor.visible && this.hidden.has(actor))
                     actor.hide();
             });
             this.hidden.set(actor,{id,guard,visible});
@@ -264,10 +266,15 @@ export class StudioDock {
         });
     }
 
-    trackFocus() {
+    releaseFocus() {
         if (this.focusSignals)
             for (const id of this.focusSignals) this.focus.disconnect(id);
         this.focusSignals=null;
+        this.focus=null;
+    }
+
+    trackFocus() {
+        this.releaseFocus();
         this.focus=global.display.focus_window;
         if (this.focus && this.options.dock_dodge) {
             this.focusSignals=['position-changed','size-changed','notify::minimized'].map(
@@ -372,9 +379,14 @@ export class StudioDock {
     }
 
     build() {
-        this.clear();
         const m = this.monitor;
-        if (!m) return;
+        // A same-monitor replacement retains the existing native visibility
+        // guard until its successor takes over. Fallbacks release it below.
+        this.clear(Boolean(m && this.nativeMonitor===m.index));
+        if (!m) {
+            this.releaseNative();
+            return;
+        }
         const opts = this.options;
         const light = this.settings.get_string('color-scheme') === 'prefer-light';
         const pinned = this.favorites.getFavorites();
@@ -389,17 +401,23 @@ export class StudioDock {
         rows.push({icon:'user-trash',label:'Trash',uri:'trash:///'});
         if (opts.dock_show_apps!==false)
             rows.push({grid:true,icon:'view-app-grid-symbolic',label:'Show Apps'});
+        // Observe apps even when this monitor falls back to its native dock:
+        // the owner still publishes geometry for every ready secondary dock.
+        if (this.owner===this)
+            for (const app of apps)
+                this.appSignals.push([app,app.connect('windows-changed',()=>this.queueTargets())]);
         const unit = St.ThemeContext.get_for_stage(global.stage).scale_factor;
-        const pitch = Math.min((opts.icon_size+10)*unit, Math.floor((m.width-40)/rows.length));
-        if (pitch<22*unit) return; // Never hide the native dock if items cannot fit.
-        const size = Math.max(16*unit,pitch-10*unit);
+        const sizing = dockSize(m.width,rows.length,opts.icon_size,unit);
+        if (!sizing) {
+            this.releaseNative();
+            return; // Keep the native dock when scaled items cannot fit.
+        }
+        const {pitch,size,width,height,room} = sizing;
         this.iconSize=size;
-        this.pitch = pitch;
-        const width = rows.length*pitch+16*unit;
-        const height = size+20*unit;
-        this.room = m.width-width-16*unit;
+        this.pitch=pitch;
+        this.room=room;
         this.center = m.x+m.width/2;
-        const root = new St.Widget({name:'studio-dock',reactive:true,track_hover:true,
+        const root = new St.Widget({name:'studio-dock',reactive:true,track_hover:true,opacity:0,
             layout_manager:new Clutter.FixedLayout(),width,height});
         root.set_pivot_point(0.5,1);
         this.root = root;
@@ -442,8 +460,6 @@ export class StudioDock {
                 if (button.hover) this.requestLabel(button,row.label);
                 else if (this.labelButton===button) this.hideLabel();
             });
-            if (row.app && this.owner===this)
-                this.appSignals.push([row.app,row.app.connect('windows-changed',()=>this.queueTargets())]);
             if (row.app && running.includes(row.app)) {
                 item.dot = new St.Widget({width:4*unit,height:4*unit,
                     style:'border-radius: 2px; background-color: '+(light?'#21212c;':'white;')});
@@ -507,22 +523,20 @@ export class StudioDock {
             return Clutter.EVENT_PROPAGATE;
         });
         root.connect('notify::hover',()=>{ if (!root.hover) this.aim(null); this.visibility(); });
-        // Mapping can precede the first allocation at login. Retry on
-        // allocation so a single early idle cannot leave both docks visible.
-        const scheduleHandoff=()=>{
-            if (this.root===root && root.mapped && !this.ready && !this.idle)
-                this.idle = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE,()=>{
-                    this.idle=0;
-                    if (root===this.root && root.mapped && root.has_allocation() && this.items.length) {
-                        this.ready=true;
-                        this.queueTargets();
-                        this.nativeDock();
-                    }
-                    return GLib.SOURCE_REMOVE;
-                });
+        // Consume mapping/allocation synchronously: a later relayout may
+        // invalidate has_allocation() before an idle callback sees it. A mapped
+        // root with nonzero geometry is enough to hand off; opacity keeps the
+        // first frame hidden until the native dock's guard is installed.
+        const handoff=()=>{
+            if (this.root!==root || this.ready || !root.mapped ||
+                root.width<=0 || root.height<=0 || !this.items.length) return;
+            this.ready=true;
+            this.nativeDock();
+            root.opacity=255;
+            this.queueTargets();
         };
-        root.connect('notify::mapped',scheduleHandoff);
-        root.connect('notify::allocation',scheduleHandoff);
+        root.connect('notify::mapped',handoff);
+        root.connect('notify::allocation',handoff);
 
         if (opts.dock_dodge) {
             this.edge=new St.Widget({reactive:true,track_hover:true,x:root.x,
@@ -537,6 +551,7 @@ export class StudioDock {
         Main.ctrlAltTabManager.addGroup(root,'Studio Dock','view-grid-symbolic',{
             focusCallback:()=>this.items[0]?.button.grab_key_focus(),
         });
+        handoff();
     }
 
     hideLabel() {
@@ -669,9 +684,10 @@ export class StudioDock {
             actor.visible=visible;
         }
         this.hidden.clear();
+        this.nativeMonitor=null;
     }
 
-    clear() {
+    clear(keepNative=false) {
         for (const [app,id] of this.appSignals) app.disconnect(id);
         this.appSignals=[];
         this.windowItems=null;
@@ -683,17 +699,12 @@ export class StudioDock {
         this.inOverview=false;
         this.restOffset=undefined;
         this.showApps=null;
-        if (this.idle) GLib.Source.remove(this.idle);
-        this.idle=0;
-        this.releaseNative();
+        if (!keepNative) this.releaseNative();
         const oldRoot=this.root;
         this.root=null;
         if (this.hideTimer) GLib.Source.remove(this.hideTimer);
         this.hideTimer=0;
-        if (this.focusSignals)
-            for (const id of this.focusSignals) this.focus.disconnect(id);
-        this.focusSignals=null;
-        this.focus=null;
+        this.releaseFocus();
         this.edge?.destroy();
         this.edge=null;
         this.menu?.destroy();

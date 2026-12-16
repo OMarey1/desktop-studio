@@ -24,7 +24,9 @@ def checksum(path):
 
 def tree_hashes(folder):
     files = {}
-    for root, dirs, names in os.walk(folder):
+    def failed(error):
+        raise error
+    for root, dirs, names in os.walk(folder, onerror=failed):
         for name in sorted(dirs + names):
             p = Path(root)/name
             if p == folder/"checksums.json":
@@ -33,8 +35,10 @@ def tree_hashes(folder):
                 value = "link:" + os.readlink(p)
             elif p.is_file():
                 value = checksum(p)
-            else:
+            elif p.is_dir():
                 continue
+            else:
+                raise RuntimeError(f"Unsupported backup entry: {p}")
             files[str(p.relative_to(folder))] = value
     return files
 
@@ -44,14 +48,17 @@ def seal(folder):
 
 
 def verify(folder):
-    hashes = json.loads((folder/"checksums.json").read_text())
-    if "manifest.json" not in hashes:
+    folder = Path(folder)
+    metadata = folder/"checksums.json"
+    if folder.is_symlink() or metadata.is_symlink() or not metadata.is_file():
         raise RuntimeError("Incomplete backup")
-    for name, expected in hashes.items():
-        p = folder/name
-        actual = "link:" + os.readlink(p) if p.is_symlink() else checksum(p)
-        if expected != actual:
-            raise RuntimeError(f"Backup integrity check failed for {name}")
+    hashes = json.loads(metadata.read_text())
+    if not isinstance(hashes, dict) or "manifest.json" not in hashes:
+        raise RuntimeError("Incomplete backup")
+    # Compare the entire inventory before restoring anything. Never resolve paths
+    # supplied by the checksum document (which could escape the snapshot).
+    if hashes != tree_hashes(folder):
+        raise RuntimeError("Backup integrity check failed: snapshot inventory differs")
 
 
 def file_state(path, folder, key):
@@ -129,6 +136,8 @@ def trial(engine, value=None, action="start", token=None, seconds=60):
                 return {"message":"Different preview in progress."}
             if action == "start":
                 raise RuntimeError("Finish the current preview first.")
+            if action == "keep" and time.time() < saved["until"]:
+                engine.check_baselines(engine.read_state())
             for key, raw in saved["before"].items():
                 engine.platform.write(key, raw, restoring=True)
             if action == "keep" and time.time() < saved["until"]:
