@@ -19,7 +19,7 @@ from .catalog import (BMS, DOCK, LAMP, TIMING, UBUNTU_DOCK, EXTENSIONS, ROOTS,
 from .platform import variant, GnomePlatform
 from .resources import Resources, WIDGET, WIDGETS, BIND, MEDIA
 from .recovery import seal, verify, trial
-from .catalog import preset
+from .catalog import preset, aurora
 
 
 def now():
@@ -71,14 +71,14 @@ def feature_settings(value):
     # Explicit false values matter when a surface is unchecked while others stay on.
     if BMS in required_extensions(value):
         common[b + "panel/blur"] = variant(f["glass_panel"])
-        common[b + "dash-to-dock/blur"] = variant(f["glass_dock"])
+        common[b + "dash-to-dock/blur"] = variant(f["glass_dock"] and not f["studio_dock"])
         for key, feature in (("blur-menus", "glass_menus"), ("blur-submenus", "glass_menus"),
                              ("blur-calendar", "glass_menus"), ("blur-quick-settings", "glass_quick"),
                              ("blur-notifications", "glass_notifications")):
             common[b + "popup/" + key] = variant(f[feature])
             maps[feature][b + "popup/" + key] = variant(f[feature])
         maps["glass_panel"][b + "panel/blur"] = variant(f["glass_panel"])
-        maps["glass_dock"][b + "dash-to-dock/blur"] = variant(f["glass_dock"])
+        maps["glass_dock"][b + "dash-to-dock/blur"] = variant(f["glass_dock"] and not f["studio_dock"])
 
     put("animated_dock", d, {
         "dock-position": "BOTTOM", "icon-alignment": "CENTER", "full-width": False,
@@ -87,10 +87,10 @@ def feature_settings(value):
         "hide-mode": "intelligent", "unhide-delay": 100, "hide-delay": 200,
         "autohide-animation-speed": 200, "blur-enabled": False,
         "minimize-effect": "none", "show-clock": False, "show-music-pill": False,
-        "show-home": False, "show-downloads": False, "show-documents": False,
+        "show-home": False, "show-downloads": True, "show-documents": False,
         "show-pictures": False, "show-videos": False, "show-music": False,
-        "show-mounts": False, "show-trash": False, "show-desktop-button": False,
-        "show-grid-button": True, "hybrid-panel-mode": False,
+        "show-mounts": True, "show-trash": True, "show-desktop-button": False,
+        "show-grid-button": False, "hybrid-panel-mode": False,
         "independent-dock": False, "dynamic-panel": False,
         "border-radius": 22, "dock-margin": 8, "dock-padding": 8,
         "background-opacity": 0 if f["glass_dock"] else 78,
@@ -110,10 +110,11 @@ def feature_settings(value):
 
 
 class Engine:
-    def __init__(self, platform, assets, state):
+    def __init__(self, platform, assets, state, *, inspect_only=False):
         self.platform, self.assets, self.directory = platform, assets, Path(state)
-        self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-        os.chmod(self.directory, 0o700)
+        if not inspect_only:
+            self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+            os.chmod(self.directory, 0o700)
         self.extra = Resources(self) if isinstance(platform,GnomePlatform) else None
         self.original = self.directory / "original"
         self.state_file = self.directory / "state.json"
@@ -124,7 +125,9 @@ class Engine:
             return {"preferences": profile(), "applied": profile(), "touched": [],
                     "expected": {}, "feature_keys": {}, "pending": [], "updated": None}
         state = json.loads(self.state_file.read_text())
-        for key in ("preferences","applied"):
+        for key in ("preferences","applied","custom"):
+            if key=="custom" and key not in state:
+                continue
             state[key] = profile(state[key])
         return state
 
@@ -152,6 +155,15 @@ class Engine:
             result["singles"].update({k:self.platform.read(k) for k in self.extra.ensure()["settings"]})
         atomic_json(directory / "manifest.json", result)
         return result
+
+    def check_baselines(self, state):
+        if self.journal.exists() or state["touched"] or any(state["applied"]["features"].values()):
+            if not (self.original/"manifest.json").is_file():
+                raise RuntimeError("Missing original backup. Recover a trusted export first.")
+            if self.extra and ("managed" in state or self.journal.exists()) and not self.extra.original.is_dir():
+                raise RuntimeError("Missing supplemental backup. Recover a trusted export first.")
+        if self.original.exists():
+            self.baseline()
 
     def ensure_original(self):
         manifest = self.original / "manifest.json"
@@ -297,7 +309,10 @@ class Engine:
         with self.locked():
             if self.journal.exists():
                 raise RuntimeError("Recover the interrupted operation before applying more changes")
+            if self.extra and value["features"]["studio_dock"] and value["features"]["animated_dock"]:
+                raise ValueError("Choose one dock before applying.")
             before = self.read_state()
+            self.check_baselines(before)
             report("Checking dependencies and preparing cached packages…")
             sources, icons = self.prepare(value, report)
             if (self.directory/"trial.json").exists():
@@ -349,7 +364,7 @@ class Engine:
                 for path, raw in writes.items():
                     self.platform.write(path, raw, restoring=path not in desired)
                 pending = []
-                managed = self.extra.apply(f,extra_sources,baseline["extra"],before.get("managed",[]),pending) if self.extra else []
+                managed = self.extra.apply(f,extra_sources,baseline["extra"],before.get("managed",[]),pending,value["sliders"]) if self.extra else []
                 for uuid in touched:
                     if uuid in EXTENSIONS and uuid not in needed:
                         self.platform.restore_extensions({uuid: baseline["extensions"][uuid]})
@@ -376,13 +391,19 @@ class Engine:
                         for k,path in self.extra.paths.items() if k in managed}
                 if self.extra:
                     from .recovery import tree_hashes
-                    state["asset_versions"] = {name:before.get("asset_versions",{}).get(name) or tree_hashes(dest)
-                        for name,dest in self.assets.targets().items() if self.assets.owned(dest)}
+                    # Shell upgrades replace a previously owned tree. Its old hashes
+                    # would misclassify the new modules as external edits on restore.
+                    prior = before.get("asset_versions", {})
+                    state["asset_versions"] = {
+                        name: tree_hashes(dest) if name == WIDGET and WIDGET in extra_sources
+                        else prior.get(name) or tree_hashes(dest)
+                        for name, dest in self.assets.targets().items() if self.assets.owned(dest)
+                    }
                 if before.get("custom"):
                     state["custom"] = before["custom"]
                 else:
                     state["custom"] = before["preferences"]
-                if value not in (preset(),preset(True)) and any(f.values()):
+                if value not in (preset(),preset(True),aurora()) and any(f.values()):
                     state["custom"] = value
                 if self.extra:
                     state["touched"] = [t for t in touched if (t in needed or t=="icons" and f["icons"]
@@ -392,6 +413,8 @@ class Engine:
                 atomic_json(self.state_file, state)
                 self.journal.unlink()
                 self.prune_operations()
+                if WIDGET in pending and f["studio_dock"]:
+                    return {"pending":pending, "message":"Studio Dock is staged. Save your work and sign in again to load the Shell extension."}
                 return {"pending": pending, "message": (
                     "Extensions installed. Log out and back in, then click Apply selected to finish. "
                     "Ubuntu Dock remains available until its replacement starts."
@@ -405,6 +428,7 @@ class Engine:
         if (self.directory/"trial.json").exists():
             trial(self,action="cancel")
         with self.locked():
+            self.check_baselines(self.read_state())
             if not (self.original / "manifest.json").exists():
                 return {"message": "Your desktop has not been changed by Desktop Studio."}
             baseline = self.baseline()
@@ -450,6 +474,10 @@ class Engine:
                 "bounce":DOCK,
                 "animated_dock": DOCK, "magic_lamp": LAMP, "animation_timing": TIMING,
             }.get(key)
+            if key in ("dock_dodge","dock_previews","dock_reorder","dock_show_apps","dock_all_monitors"):
+                required=WIDGET
+            if key in ("glass_dock","bounce") and state["applied"]["features"]["studio_dock"]:
+                required = WIDGET
             selected = state["applied"]["features"][key]
             if selected:
                 paths = state["feature_keys"].get(key, [])
@@ -465,7 +493,7 @@ class Engine:
                     label = "Active" if same else "Changed externally"
             else:
                 label = "Original"
-                if required and key not in WIDGETS and key not in ("bounce","overview") and info.get(required, {}).get("state") == 1:
+                if required and required != WIDGET and key not in ("bounce","overview") and info.get(required, {}).get("state") == 1:
                     surface = {
                         "glass_dock": "dash-to-dock/blur", "glass_panel": "panel/blur",
                         "glass_menus": "popup/blur-menus", "glass_quick": "popup/blur-quick-settings",
@@ -473,7 +501,7 @@ class Engine:
                     }.get(key)
                     if not surface or self.platform.effective(ROOTS[BMS] + surface):
                         label = "Enabled externally"
-            if key=="bounce" and selected and not state["applied"]["features"]["animated_dock"]:
+            if key=="bounce" and selected and not any(state["applied"]["features"][k] for k in ("animated_dock","studio_dock")):
                 label="Needs dock"
             result[key] = label
         baseline = None
@@ -557,6 +585,7 @@ class Engine:
             raise
 
     def live_settings(self, value):
+        self.check_baselines(self.read_state())
         self.extra.ensure()
         self.ensure_original()
         before = self.read_state()

@@ -11,16 +11,19 @@ from .engine import Engine
 from .platform import GnomePlatform
 
 
-def create_engine():
+def create_engine(*, inspect_only=False):
     home = Path.home()
     state = Path(os.environ.get("XDG_STATE_HOME", home / ".local/state")) / "desktop-studio"
     cache = Path(os.environ.get("XDG_CACHE_HOME", home / ".cache")) / "desktop-studio"
     data = Path(os.environ.get("XDG_DATA_HOME", home / ".local/share"))
-    return Engine(GnomePlatform(), Assets(data, cache), state)
+    return Engine(GnomePlatform(), Assets(data, cache, inspect_only=inspect_only), state, inspect_only=inspect_only)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Customize your desktop, with a verified way back.")
+    from . import __version__
+    parser.add_argument("--version", action="version", version=__version__)
+    parser.add_argument("--dry-run", action="store_true")
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--status", action="store_true", help="Inspect desktop state as JSON")
     actions.add_argument("--restore-original", action="store_true", help="Restore the original desktop")
@@ -32,16 +35,30 @@ def main(argv=None):
         actions.add_argument("--"+key, action="store_true")
     actions.add_argument("--expire")
     actions.add_argument("--preview")
+    actions.add_argument("--doctor", action="store_true")
+    actions.add_argument("--convert-profile", metavar="JSON_FILE")
     args = parser.parse_args(argv)
+    if args.dry_run and not (args.apply_profile or args.apply_all):
+        parser.error("--dry-run requires --apply-all or --apply-profile")
     try:
+        if args.convert_profile:
+            from .catalog import export_profile
+            print(json.dumps(export_profile(json.loads(Path(args.convert_profile).read_text())),indent=2))
+            return 0
         if args.search or args.preview:
             from .launcher import launch
             return launch(args.preview)
         from .recovery import trial, export_backup
         import time
-        engine = create_engine()
+        engine = create_engine(inspect_only=args.doctor or args.dry_run or args.status)
+        if args.doctor or args.dry_run:
+            from .diagnostics import doctor, plan
+            result = doctor(engine) if args.doctor else plan(engine, preset() if args.apply_all else
+                    json.loads(Path(args.apply_profile).read_text()))
+            print(json.dumps(result, indent=2))
+            return int(result.get("backup")=="invalid" or result.get("blocked",False))
         path = engine.directory/"trial.json"
-        if path.exists():
+        if path.exists() and not args.status:
             saved = json.loads(path.read_text())
             if saved["until"] <= time.time():
                 trial(engine,action="cancel",token=saved["token"])
@@ -76,6 +93,9 @@ def main(argv=None):
             return StudioApp(engine).run([sys.argv[0]])
         return 0
     except Exception as error:
+        if args.doctor:
+            print(json.dumps({"error":"Unable to inspect desktop or backup"}))
+            return 1
         print(f"Desktop Studio: {error}", file=sys.stderr)
         return 1
 

@@ -1,16 +1,24 @@
 """Pinned, cached downloads and reversible installation in the user's account."""
 import hashlib
+from . import __version__
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
-import tarfile
 import tempfile
 import urllib.request
 import zipfile
 
 from .catalog import APP_ID, EXTENSIONS, ICON_COMMIT, ICON_NAMES
+
+# Published prototype artifacts, pinned to the locally tested byte streams.
+ARCHIVE_DIGESTS = {
+    "blur-my-shell@aunetx-78.zip": "065d53b27dff3bbdd867deeab0316c030da7702c8c313c2a734d0eb05cf4f4a7",
+    "dhruva@narkagni-40.zip": "a95c610819b1a33c2dc3b79bb2c75e73438044791cc57b6f78f8e432fa0a7d37",
+    "compiz-alike-magic-lamp-effect@hermes83.github.com-25.zip": "a3a445a0f0329b581fec6edd2c33f143eec9b267cbb9b028bb6d7bff990cc420",
+    "impatience@gfxmonk.net-30.zip": "6c532e8702bf999a4d08732081626e306f59df1266d7d48779e0e0fedd966271"
+}
 
 MARKER = ".desktop-studio-owned"
 
@@ -36,9 +44,10 @@ def atomic_json(path, value):
 
 
 class Assets:
-    def __init__(self, data, cache):
+    def __init__(self, data, cache, *, inspect_only=False):
         self.data, self.cache = Path(data), Path(cache)
-        self.cache.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if not inspect_only:
+            self.cache.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.extension_root = self.data / "gnome-shell/extensions"
         self.icon_root = self.data / "icons"
 
@@ -59,7 +68,7 @@ class Assets:
                 return destination
             raise RuntimeError(f"Cached download failed verification: {filename}")
         report(f"Downloading {filename}…")
-        request = urllib.request.Request(url, headers={"User-Agent": "DesktopStudio/1.0"})
+        request = urllib.request.Request(url, headers={"User-Agent": f"DesktopStudio/{__version__}"})
         temporary = destination.with_suffix(destination.suffix + ".part")
         try:
             total = 0
@@ -81,6 +90,8 @@ class Assets:
         archive = self.download(
             f"https://extensions.gnome.org/download-extension/{uuid}.shell-extension.zip?version_tag={tag}",
             f"{uuid}-{version}.zip", report)
+        if hashlib.sha256(archive.read_bytes()).hexdigest() != ARCHIVE_DIGESTS[archive.name]:
+            raise RuntimeError("Extension archive verification failed")
         prepared = self.cache / "prepared" / f"{uuid}-{version}"
         if not prepared.is_dir():
             prepared.parent.mkdir(parents=True, exist_ok=True)
@@ -117,36 +128,8 @@ class Assets:
 
     def prepare_icons(self, report):
         prepared = self.cache / "prepared" / f"icons-{ICON_COMMIT}"
-        if prepared.is_dir():
-            return prepared
-        archive = self.download(
-            f"https://codeload.github.com/vinceliuice/WhiteSur-icon-theme/tar.gz/{ICON_COMMIT}",
-            f"whitesur-{ICON_COMMIT}.tar.gz", report)
-        report("Preparing purple WhiteSur icons…")
-        prepared.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=prepared.parent) as temp:
-            temp = Path(temp)
-            with tarfile.open(archive) as bundle:
-                if sum(m.size for m in bundle.getmembers()) > 500 * 1024 * 1024:
-                    raise RuntimeError("Icon archive exceeded its size limit")
-                bundle.extractall(temp / "source", filter="data")
-            source = next((temp / "source").iterdir())
-            destination = temp / "icons"
-            destination.mkdir()
-            # This exact pinned script was inspected; it only builds icon assets here.
-            result = subprocess.run(
-                ["bash", str(source / "install.sh"), "--dest", str(destination),
-                 "--name", "DesktopStudio-WhiteSur", "--theme", "purple"],
-                capture_output=True, text=True, timeout=180)
-            if result.returncode:
-                raise RuntimeError("Icon preparation failed: " + result.stderr[-1200:])
-            for name in ICON_NAMES:
-                if not (destination / name / "index.theme").is_file():
-                    raise RuntimeError("The icon package is incomplete")
-                for notice in ("COPYING", "AUTHORS"):
-                    if (source / notice).is_file():
-                        shutil.copy2(source / notice, destination / name / notice)
-            shutil.copytree(destination, prepared, symlinks=True)
+        if not all((prepared / name / "index.theme").is_file() for name in ICON_NAMES):
+            raise RuntimeError("Legacy icons unavailable. Disable WhiteSur icons to continue.")
         return prepared
 
     def install(self, name, source):

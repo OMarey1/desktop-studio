@@ -3,7 +3,7 @@ import ast
 import operator
 from pathlib import Path
 import subprocess
-import threading
+from concurrent.futures import ThreadPoolExecutor
 import gi
 gi.require_version("Gtk","4.0")
 gi.require_version("Adw","1")
@@ -87,12 +87,17 @@ def search(win,box):
             except (GLib.Error,OSError) as error:
                 entry.set_placeholder_text(str(error))
     def files(q,paths):
-        if entry.get_text().strip()==q:
+        if win.get_visible() and entry.get_text().strip()==q:
             for p in paths:
                 add(p.name+"   ·   "+str(p.parent),Gio.ThemedIcon.new("text-x-generic"),
                     lambda p=p:Gio.AppInfo.launch_default_for_uri(p.as_uri(),None))
         return False
+    executor = ThreadPoolExecutor(max_workers=1)
+    pending = None
     def update(*_):
+        nonlocal pending
+        if pending:
+            pending.cancel()
         rows.remove_all()
         query = entry.get_text().strip()
         q = query.casefold()
@@ -110,7 +115,12 @@ def search(win,box):
         for a in matches[:6]:
             add(a.get_display_name(),a.get_icon(),lambda a=a:a.launch([],None))
         if len(q)>=2:
-            threading.Thread(target=lambda:GLib.idle_add(files,query,list(file_matches(query))),daemon=True).start()
+            pending = executor.submit(lambda: list(file_matches(query)))
+            def done(task):
+                if not task.cancelled() and not task.exception():
+                    GLib.idle_add(files,query,task.result())
+            pending.add_done_callback(done)
+    win.connect("close-request", lambda *_: executor.shutdown(wait=False,cancel_futures=True))
     def navigate(_,key,*args):
         if key not in (Gdk.KEY_Up,Gdk.KEY_Down):
             return False
@@ -135,12 +145,16 @@ def search(win,box):
 
 
 def launch(filename=None):
-    app = Adw.Application(application_id="local.desktopstudio.Quick",flags=Gio.ApplicationFlags.NON_UNIQUE)
+    app = (Adw.Application(application_id="local.desktopstudio.Preview", flags=Gio.ApplicationFlags.NON_UNIQUE)
+           if filename else Adw.Application(application_id="local.desktopstudio.Search"))
     def activate(_):
-        win = Gtk.ApplicationWindow(application=app,title="Quick Look" if filename else "Quick Search",
+        if app.get_active_window() is not None:
+            app.get_active_window().close()
+            return
+        win = Adw.ApplicationWindow(application=app,title="Quick Look" if filename else "Quick Search",
                                     default_width=660,default_height=550 if filename else 425,decorated=False)
         box = Gtk.Box(orientation=1,spacing=14,margin_start=18,margin_end=18,margin_top=18,margin_bottom=18)
-        win.set_child(box)
+        win.set_content(box)
         controller = Gtk.EventControllerKey()
         controller.connect("key-pressed",lambda _,key,*a:(win.close() or True) if key==Gdk.KEY_Escape else False)
         win.add_controller(controller)

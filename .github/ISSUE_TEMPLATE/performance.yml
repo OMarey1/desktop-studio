@@ -1,0 +1,24 @@
+name: Performance regression
+description: Which action lags, on which GPU, and how does the original desktop compare?
+title: '[performance] '
+body:
+  - type: markdown
+    attributes:
+      value: Never upload backups, private files or unredacted logs. Inspect screenshots for personal details.
+  - type: textarea
+    id: details
+    attributes:
+      label: Which action lags, on which GPU, and how does the original desktop compare?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps or example workflow
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Version, OS and optional reviewed desktop-studio --doctor output
+      render: text

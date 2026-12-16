@@ -38,7 +38,9 @@ class BayTests(unittest.TestCase):
             raise SystemExit()
         with patch.object(self.assets,"install",interrupted):
             with self.assertRaises(SystemExit):
-                self.engine.apply(preset())
+                value = preset()
+                value["features"]["animated_dock"] = True
+                self.engine.apply(value)
         self.assertTrue(self.engine.journal.exists())
         Engine(self.platform,self.assets,self.root/"state").recover()
         self.assertEqual(before,self.platform.values)
@@ -50,7 +52,8 @@ class BayTests(unittest.TestCase):
         prepared = cache/"prepared"/(DOCK+"-40")
         prepared.mkdir(parents=True)
         (prepared/"metadata.json").write_text(json.dumps({"name":"Dock","shell-version":["49"]}))
-        with patch.object(assets,"download"):
+        with patch.object(assets,"download",return_value=cache/"test.zip"), patch.dict("desktop_studio.assets.ARCHIVE_DIGESTS",{"test.zip":__import__("hashlib").sha256(b"").hexdigest()}):
+            (cache/"test.zip").touch()
             with self.assertRaisesRegex(RuntimeError,"does not support GNOME"):
                 assets.prepare_extension(DOCK,"50",print)
         self.assertFalse(assets.targets()[DOCK].exists())

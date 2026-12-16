@@ -27,6 +27,7 @@ with tempfile.TemporaryDirectory(prefix="desktop-studio-integration-") as direct
     original_icon = platform.read(ICON_KEY)
     selected = profile()
     selected["features"] = dict.fromkeys(FEATURES, True)
+    selected["features"]["studio_dock"] = False
     selected["features"]["weather"] = False
     selected["features"]["terminal"] = bool(engine.extra.terminal)
     result = engine.apply(selected, print)

@@ -1,61 +1,95 @@
-# Desktop Studio 2.0
+![Desktop Studio — Shape your desktop. Keep a way back.](assets/identity/hero.png)
 
-Desktop Studio customizes the current Ubuntu GNOME 50 account. It uses a native GTK 4 and libadwaita settings window. The original desktop, files, installed apps, right-side window buttons, input languages, Ubuntu keyboard shortcuts and native touchpad gestures stay available.
+[![Checks](https://github.com/OMarey1/desktop-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/OMarey1/desktop-studio/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/badge/v0.2.0--rc.1-prerelease-7057cb)](https://github.com/OMarey1/desktop-studio/releases/tag/v0.2.0-rc.1)
+[![License](https://img.shields.io/badge/license-GPL--3.0--or--later-276dcb)](LICENSE)
+![Ubuntu 26.04 · GNOME 50 · Wayland](https://img.shields.io/badge/Ubuntu%2026.04-GNOME%2050%20%C2%B7%20Wayland-e95420)
 
-## Use the app
+**Desktop Studio** brings Mac-inspired shortcuts, styling and motion to your Linux desktop. Choose individual changes in a native GTK app, see what will change, and keep an offline path back to your original settings.
 
-Open **Desktop Studio** from Applications. Choose a profile under **Overview** and click **Apply selected**. Individual switches and sliders turn the selection into **Custom**. The last applied custom selection is retained across preset changes. The illustrated preview shows the landscape and dock arrangement.
+[Install](#install-from-source) · [Recover](#go-back) · [Roadmap](ROADMAP.md) · [Report an issue](https://github.com/OMarey1/desktop-studio/issues/new/choose) · [Build](docs/development.md)
 
-- **Original Ubuntu** restores the recorded desktop.
-- **Golden Gate** applies the main appearance, dock, refraction, workflow and motion settings. **Apply all** selects this preset with 48 px icons and 1.4× magnification.
-- **Golden Gate Lite** keeps Ubuntu Dock and reduces live effects. Menu effects stay available.
-- **Custom** loads saved individual choices, including migrated 1.0 slider preferences.
+> **Development preview.** The new defaults preserve Ubuntu Dock, wallpaper, button placement and language switching. Legacy Shell effects can cause lag or missing icons. Leave them off on your daily desktop. No stable release has been published.
 
-The global GTK 4 theme and desktop widgets require explicit selection. Files gets a scoped sidebar rule in gtk.css separately. Reopen applications to reload styles. Some sandboxed apps and applications with custom toolbars use their own appearance. The first login after installation loads new Shell extensions. If Ubuntu Dock is still active, click **Apply selected** again after logging in to switch docks.
+## Aurora · v0.2.0-rc.1
 
-**Try for 60 seconds** previews installed styles, wallpaper, terminal settings and live animation or glass adjustments. It skips installations, extension enablement, scripts, GTK files and shortcuts. A separate systemd user timer restores the prior values even if you close Desktop Studio. A temporary login entry covers a session ending mid-preview. **Keep changes** commits just the previewed settings.
+![Studio Dock at 1.4× magnification over a striped test background](docs/aurora.png)
 
-## Shortcuts and widgets
+The new **Aurora** profile runs Studio Dock, its GPU lens and launch bounce locally. It needs neither Dhruva nor Blur my Shell. This screenshot comes from an isolated GNOME 50 compositor with diagonal stripes to make edge refraction visible.
 
-- **Super + /** opens local search if available. The app checks GNOME bindings and considers Super + K and Super + Shift + / as alternatives. The assigned key appears on Overview. Type an app name, indexed file name, a basic arithmetic expression or a system action. Enter opens the selection or copies a calculation. Esc closes the window.
-- **Files → right click → Scripts → Quick Look** previews a local image, text, the first PDF page or file information. Press Esc to close.
-- Clock and calendar use local time. Weather sends only an explicitly entered city to wttr.in over HTTPS every 30 minutes while enabled. Leave it off to avoid weather requests.
+Select **Overview → Aurora → Apply selected**. Review the changes, especially if you already use a custom profile. Aurora is a complete preset. To keep other selections, use **Studio Dock** in the sidebar instead. Enable Studio Dock before enabling Dock glass. Sign out and in if prompted. Leave the legacy dock off.
 
-## Recovery
+The same dock follows your swipe into Overview and the app grid. Use **Studio Dock → Show Apps** to show or hide the grid button after Trash. Adjust icon size, hover magnification and duration in **Studio Dock**. Set refraction, tint and highlights in **Liquid Glass**. Right-click an application for window and pinning actions. Turn off Dock glass for an opaque dock. The 60-second trial excludes the dock.
 
-**Undo last change** uses the preceding snapshot. **Restore original** removes Studio-owned desktop assets and restores managed settings, including keys that were originally unset. The app, saved preferences, backups and download cache remain available. Use the following commands as your normal user. The independent rescue copy works from a text console such as Ctrl+Alt+F3 without GTK, a running GNOME Shell or downloads.
+Enable **Intelligent hiding** to clear space for the focused window. Move to the bottom edge to reveal the dock. Drag favorites to reorder them. Right-click or press Shift+F10 for window previews. Use **All displays** for a dock on each screen, or turn it off to use only the primary display. App labels appear on hover and keyboard focus. See [implementation and recovery](docs/aurora.md).
+
+## See it in action
+
+![Original Ubuntu, staged profile, applied settings and restored state](docs/walkthrough.gif)
+
+The actual settings window in an isolated Ubuntu session. This sequence shows selection, application and recovery. The preview panel illustrates the selection. See the [visual test checklist](docs/design.md) for the desktop surfaces still under development.
+
+| Choose | What changes on a fresh installation |
+|---|---|
+| Aurora | First-party dock with 48 px icons, 1.4× magnification, live refraction and bounce |
+| Original Ubuntu | Restore the backed-up state of managed settings and files |
+| Golden Gate Lite | Open local search with a free shortcut |
+| Golden Gate | Add scoped Files styling to Lite |
+| Custom | Choose individual features and tune their sliders |
+
+**Apply all** loads Golden Gate. It leaves experimental options off. If you have an active legacy profile, switching presets can remove its effects. Export a private recovery archive first.
+
+## Install the release candidate
+
+Download the user archive and SHA256SUMS from [Aurora RC 1](https://github.com/OMarey1/desktop-studio/releases/tag/v0.2.0-rc.1) into an empty folder. Check the requirements below first. For a fresh install, run these commands in that folder. Stop if verification fails.
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS &&
+tar -xzf desktop-studio-0.2.0-rc.1-user.tar.gz &&
+cd desktop-studio-0.2.0-rc.1 &&
+python3 install.py
+```
+
+## Install from source
+
+Use Ubuntu 26.04 with GNOME 50 on Wayland. Use your normal user account. This preview targets the standard Ubuntu desktop with Python 3, PyGObject, GTK 4, libadwaita, dconf, GSettings and a systemd user session. Only install from a checkout you trust.
+
+```sh
+python3 -m desktop_studio --doctor
+python3 -m desktop_studio --dry-run --apply-all
+python3 install.py
+~/.local/bin/desktop-studio
+```
+
+Select **Golden Gate Lite** for a first run, click **Apply selected** and review the changes. Try **Super + /** and type a calculation such as `6 * 7`. Press Enter to copy, Escape to close, or press the shortcut again to dismiss. Overview shows the assigned shortcut if another app already uses that key.
+
+**Upgrading from the prototype?** Read [migration and rollback](docs/recovery.md) before running `python3 install.py --migrate`. The installer changes launchers only after staging a versioned build. Installation does not apply a desktop profile.
+
+## Go back
+
+Choose **Undo last change** for one step or **Restore original** for a full desktop reset. From a terminal or text console, sign in as the same user and run
 
 ```sh
 ~/.local/bin/restore-desktop
-~/.local/bin/desktop-studio --recover
-~/.local/bin/desktop-studio --undo
-~/.local/bin/desktop-studio --status
-~/.local/bin/desktop-studio --export
 ```
 
-Use --recover for an interrupted operation. A failed integrity check stops changes. The state directory is ~/.local/state/desktop-studio. Keep original and golden-original intact. They hold the original baseline and the extra 2.0 resources. The operations directory retains the three most recent snapshots. Externally edited files are saved under conflicts before restoration. Independently installed assets are left in place. A new login clears any effects cached by Shell.
+Save work before logging out and back in if Shell still shows cached effects. For an interrupted operation use `~/.local/bin/desktop-studio --recover`. Keep your recovery directory private. [Full recovery guide](docs/recovery.md)
 
-**Export recovery archive** saves a private tar.gz in the state directory. It includes both baselines, current state and the recovery module. Keep a copy outside that directory. The archive is account-specific. To use it when the installed program is unavailable, extract a trusted export into a new private directory and run the following there. This uses the extracted snapshots without overwriting the live backup folder.
+## Explore individual features
 
-```sh
-mkdir -p state/desktop-studio
-cp -a original golden-original state.json state/desktop-studio/
-XDG_STATE_HOME="$PWD/state" /usr/bin/python3 -m desktop_studio --restore-original
-```
+| Surface | Available today | Limits |
+|---|---|---|
+| Search | Applications, indexed files, calculations and actions | File results need localsearch |
+| Files | Sidebar, path controls and quieter selection status | Reopen Files after applying |
+| Quick Look | Files → Scripts → Quick Look | Basic images, text, first PDF page with pdftoppm. Use trusted files only |
+| Dock and glass | Studio Dock and its lens, plus separate legacy integrations | Experimental. A new login may be required |
+| Widgets | Clock, calendar and city weather | Weather sends the configured city to wttr.in every 30 minutes |
+| Recovery | Checked backups, conflict copies and 60-second trials | Trials cover live adjustments only. Installs, shortcuts and GTK files are excluded |
 
-## Packages and development
+## For developers
 
-Pinned components include Blur my Shell 78 with the refraction pipeline, Dhruva 40, Magic Lamp 25, Impatience 30, WhiteSur purple icons, MacTahoe Dark solid at 1e45e19f510edb8cde18fa84d6cd5319f60b086b, apple_cursor 2.0.1 and Inter Variable. The two bay illustrations are generated locally. Package URLs and checks appear in desktop_studio/assets.py, catalog.py and resources.py. Downloads are cached. No system packages or boot settings are changed.
+Start with [architecture and tests](docs/development.md), [design references](docs/design.md) and [release gates](docs/release.md). See the [isolated GPU test](docs/aurora.md#verification-scope) for preliminary frame timings. Physical display benchmarks are pending. See the [roadmap](ROADMAP.md) for the remaining work.
 
-```sh
-python3 install.py
-python3 -m desktop_studio --prepare
-python3 -m desktop_studio --apply-all
-python3 -m desktop_studio --apply-profile profile.json
-python3 -m unittest discover -s tests -v
-env GSETTINGS_BACKEND=memory GDK_BACKEND=x11 PYTHONPATH=. xvfb-run -a python3 tests/gui_smoke.py
-env XDG_CONFIG_HOME="$(mktemp -d)" DESKTOP_STUDIO_ISOLATED=1 dbus-run-session -- python3 -m tests.integration_isolated
-python3 -m tests.shell_isolated
-```
+[Community guidelines](CODE_OF_CONDUCT.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Acknowledgments](THIRD_PARTY_NOTICES.md)
 
-Profiles are JSON objects with features and sliders as defined in catalog.py. Run isolated integration tests after preparing packages. The Shell test runs a temporary software-rendered compositor. tests.apps_isolated uses an empty home and private X display with the active GTK sidebar rule. tests.frame_sample opens Desktop Studio briefly on the actual display and measures GTK frame clock intervals.
+Copyright 2026 OMarey1. Licensed under [GPL-3.0-or-later](LICENSE). Desktop Studio is an independent project.

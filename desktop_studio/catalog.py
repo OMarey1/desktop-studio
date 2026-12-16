@@ -28,10 +28,10 @@ FEATURES = {
     "glass_menus": ("Menu glass", "Panel menus and the calendar", "glass"),
     "glass_quick": ("Quick Settings glass", "The sound, network, and power menu", "glass"),
     "glass_notifications": ("Notification glass", "Readable notifications with refractive edges", "glass"),
-    "animated_dock": ("Animated bottom dock", "A centered dock with fluid hover magnification", "motion"),
+    "animated_dock": ("Dhruva dock (legacy)", "A centered dock with fluid hover magnification", "motion"),
     "magic_lamp": ("Magic Lamp", "Curve windows into the dock when minimizing", "motion"),
     "animation_timing": ("Animation timing", "Shorter transitions while keeping motion visible", "motion"),
-    "icons": ("WhiteSur icons", "Mac-inspired icons with a purple folder accent", "appearance"),
+    "icons": ("WhiteSur icons (legacy)", "Requires previously prepared local icons", "appearance"),
 }
 LEGACY = set(FEATURES)
 FEATURES.update({
@@ -51,6 +51,18 @@ FEATURES.update({
     "calendar": ("Calendar", "A compact month view", "productivity"),
     "weather": ("Local weather", "Uses wttr.in only with a city you enter", "productivity"),
 })
+PRE_AURORA = set(FEATURES)
+FEATURES["studio_dock"] = ("Studio Dock", "Aurora • native favorites, running apps, Downloads and Trash", "motion")
+AURORA_INITIAL = set(FEATURES)
+FEATURES.update({
+    "dock_dodge": ("Intelligent hiding", "Hide when the focused window overlaps. Reach the bottom edge to reveal.", "motion"),
+    "dock_previews": ("Window previews", "Show running windows in the app’s right-click menu", "motion"),
+    "dock_reorder": ("Drag to reorder", "Reorder pinned apps in your GNOME favorites", "motion"),
+})
+BEFORE_SHOW_APPS = set(FEATURES)
+FEATURES["dock_show_apps"] = ("Show Apps", "Add the GNOME application grid button after Trash", "motion")
+BEFORE_MULTI = set(FEATURES)
+FEATURES["dock_all_monitors"] = ("All displays", "Show a dock on each display and minimize to the window’s own screen", "motion")
 DEFAULTS = {
     "features": {key: False for key in FEATURES},
     "sliders": {"refraction": 0.75, "tint": 0.16, "icon_size": 48,
@@ -69,12 +81,28 @@ SLIDERS = {
 def profile(value=None):
     result = deepcopy(DEFAULTS)
     if value is not None:
+        if not isinstance(value, dict):
+            raise ValueError("Expected a profile object")
+        if "schema" in value:
+            if type(value["schema"]) is not int or value["schema"] != 1:
+                raise ValueError("Unsupported profile schema")
+            value = {k:v for k,v in value.items() if k!="schema"}
+        if not all(isinstance(value.get(k), dict) for k in ("features","sliders")):
+            raise ValueError("Invalid profile sections")
         if set(value) != {"features", "sliders"}:
             raise ValueError("Invalid profile sections")
         if set(value["features"]) == LEGACY:
             value = deepcopy(value)
             value["features"] = DEFAULTS["features"] | value["features"]
             value["sliders"].setdefault("highlights", 0.1)
+        if set(value["features"]) in (PRE_AURORA,AURORA_INITIAL,BEFORE_SHOW_APPS):
+            value = deepcopy(value)
+            value["features"]["dock_show_apps"] = value["features"].get("studio_dock",False)
+            value["features"]["dock_all_monitors"] = value["features"].get("studio_dock",False)
+            value["features"] = DEFAULTS["features"] | value["features"]
+        if set(value["features"]) == BEFORE_MULTI:
+            value = deepcopy(value)
+            value["features"]["dock_all_monitors"] = value["features"]["studio_dock"]
         if set(value["features"]) != set(FEATURES) or set(value["sliders"]) != set(SLIDERS):
             raise ValueError("Profile has missing or unknown controls")
         for key, enabled in value["features"].items():
@@ -91,7 +119,7 @@ def profile(value=None):
 def required_extensions(value):
     f = value["features"]
     return [uuid for uuid, needed in (
-        (BMS, f["overview"] or any(f[k] for k in f if k.startswith("glass_"))),
+        (BMS, f["overview"] or any(f[k] for k in f if k.startswith("glass_") and not (k=="glass_dock" and f["studio_dock"]))),
         (DOCK, f["animated_dock"]), (LAMP, f["magic_lamp"]),
         (TIMING, f["animation_timing"]),
     ) if needed]
@@ -99,8 +127,18 @@ def required_extensions(value):
 
 def preset(lite=False):
     result = profile()
-    exclude = {"weather", "gtk4", "clock", "calendar"}
-    if lite:
-        exclude.update(["glass_panel", "glass_dock", "animated_dock", "bounce", "magic_lamp", "overview"])
-    result["features"] = {key:key not in exclude for key in FEATURES}
+    # No external downloads, Shell replacements or global CSS on the safe path.
+    result["features"]["search"] = True
+    result["features"]["finder"] = not lite
     return result
+
+
+def export_profile(value):
+    return {"schema": 1, **profile(value)}
+
+
+def aurora():
+    """The first-party dock preset requires no third-party extensions."""
+    value = profile()
+    value["features"].update(studio_dock=True, glass_dock=True, bounce=True, dock_dodge=True, dock_previews=True, dock_reorder=True, dock_show_apps=True, dock_all_monitors=True)
+    return value

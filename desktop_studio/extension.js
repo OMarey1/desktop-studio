@@ -4,11 +4,20 @@ import GLib from 'gi://GLib';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
+import {StudioDock} from './dock.js';
+
 export default class Bay extends Extension {
     enable() {
         this._file = Gio.File.new_for_path(GLib.build_filenamev([GLib.get_user_config_dir(), 'desktop-studio', 'widgets.json']));
         this._monitor = this._file.monitor_file(Gio.FileMonitorFlags.NONE, null);
-        this._monitor.connect('changed', () => this._load());
+        this._monitor.connect('changed', () => {
+            if (this._reload) return;
+            this._reload = GLib.timeout_add(GLib.PRIORITY_DEFAULT,65,()=>{
+                this._reload=0;
+                this._load();
+                return GLib.SOURCE_REMOVE;
+            });
+        });
         this._load();
     }
 
@@ -19,6 +28,15 @@ export default class Bay extends Extension {
             options = JSON.parse(new TextDecoder().decode(this._file.load_contents(null)[1]));
         } catch {
             return;
+        }
+        if (options.studio_dock) {
+            this._dock = new StudioDock(options);
+            try { this._dock.start(); }
+            catch (error) {
+                this._dock.destroy();
+                this._dock = null;
+                throw error;
+            }
         }
         if (options.panel_style)
             Main.panel.add_style_class_name('studio-bay');
@@ -81,6 +99,8 @@ export default class Bay extends Extension {
     }
 
     _clear() {
+        this._dock?.destroy();
+        this._dock = null;
         Main.panel.remove_style_class_name('studio-bay');
         if (this._timer)
             GLib.Source.remove(this._timer);
@@ -92,6 +112,8 @@ export default class Bay extends Extension {
     }
 
     disable() {
+        if (this._reload) GLib.Source.remove(this._reload);
+        this._reload=0;
         this._monitor?.cancel();
         this._monitor = null;
         this._clear();
