@@ -26,6 +26,16 @@ def exercise():
         assert window is not None
         assert platform.writes == 0
         assert not engine.original.exists()
+        window.selector.set_selected(4)
+        assert window.staged["features"]["studio_dock"]
+        assert window.staged["features"]["glass_dock"]
+        assert window.scales["magnification"].get_sensitive()
+        options=("dock_dodge","dock_previews","dock_reorder","dock_show_apps","dock_all_monitors")
+        assert all(window.staged["features"][k] for k in options)
+        window.switches["studio_dock"].set_active(False)
+        assert not any(window.staged["features"][k] for k in options)
+        assert not window.staged["features"]["glass_dock"]
+        assert not window.staged["features"]["bounce"]
         window.switches["glass_dock"].set_active(True)
         window.switches["animated_dock"].set_active(True)
         window.scales["magnification"].set_value(1.7)

@@ -26,7 +26,8 @@ MEDIA = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings"
 BIND = MEDIA + "/desktop-studio/"
 THEME = "StudioBay"
 HERE = Path(__file__).parent
-WIDGETS = ("clock","calendar","weather","panel_style")
+WIDGETS = ("clock","calendar","weather","panel_style","studio_dock")
+MODULES = ("extension.js","stylesheet.css","dock.js","motion.js","lens.js")
 
 
 class Resources:
@@ -123,6 +124,8 @@ class Resources:
         wanted = {k for k in self.dirs if f.get(k)}
         if f["gtk4"]:
             wanted.add("theme")
+        if f["studio_dock"] and f["animated_dock"]:
+            raise ValueError("Choose Studio Dock or Dhruva, not both.")
         if any(f[k] for k in WIDGETS):
             if self.platform.shell_version()!="50":
                 raise RuntimeError("Menu bar and widgets require GNOME Shell 50.")
@@ -136,7 +139,7 @@ class Resources:
             dest = self.dirs[key]
             if dest.is_symlink() or (dest.exists() and not self.assets.owned(dest)):
                 raise RuntimeError(f"Existing asset left intact at {dest}")
-            stamp = checksum(HERE/"extension.js")[:10]+checksum(HERE/"stylesheet.css")[:10] if key==WIDGET else ""
+            stamp = "".join(checksum(HERE/name)[:12] for name in MODULES) if key==WIDGET else ""
             prepared = self.assets.cache/"prepared"/("bay2-"+key+stamp)
             if not prepared.exists():
                 prepared.parent.mkdir(parents=True,exist_ok=True)
@@ -163,11 +166,13 @@ class Resources:
                         for mode in ("day","night"):
                             (src/(mode+".svg")).write_text(landscape(mode=="night"))
                     else:
-                        shutil.copy2(HERE/"extension.js",src)
-                        shutil.copy2(HERE/"stylesheet.css",src)
+                        for name in MODULES:
+                            shutil.copy2(HERE/name,src)
                         atomic_json(src/"metadata.json",{"name":"Desktop Studio • Bay","description":"Panel and desktop widgets",
-                                    "uuid":WIDGET,"shell-version":["50"],"version":1})
+                                    "uuid":WIDGET,"shell-version":["50"],"version":2})
                     os.rename(src,prepared)
+            if key==WIDGET and any(checksum(prepared/n)!=checksum(HERE/n) for n in MODULES):
+                raise RuntimeError("Studio extension cache verification failed")
             sources[key] = prepared
         return sources
 
@@ -179,9 +184,16 @@ class Resources:
             keep.insert(old.index(BIND),BIND)
         self.platform.write(MEDIA,raw if keep==old else variant(keep,"as"),restoring=True)
 
-    def apply(self,f,sources,base,previous,pending):
+    def apply(self,f,sources,base,previous,pending,sliders):
+        upgrade = False
         for key,src in sources.items():
-            self.assets.install(key,src)
+            if key==WIDGET and self.dirs[key].exists() and any(
+                    not (self.dirs[key]/n).is_file() or checksum(self.dirs[key]/n)!=checksum(src/n)
+                    for n in MODULES):
+                self.assets._replace_owned(self.dirs[key],src)
+                upgrade = True
+            else:
+                self.assets.install(key,src)
         files = {}
         if f["gtk4"] or f["finder"]:
             css = ""
@@ -189,7 +201,32 @@ class Resources:
                 css = '@import url("'+(self.dirs["theme"]/"gtk-4.0/gtk.css").as_uri()+'");\n'
                 css += "window.background {border-radius: 14px;} headerbar {min-height: 40px;}\n"
             if f["finder"]:
-                css += "window.nautilus-window .navigation-sidebar row {border-radius: 9px; margin: 1px 6px; padding: 5px;}\n"
+                css += """
+window.nautilus-window .navigation-sidebar row {
+  border-radius: 9px; margin: 1px 6px; padding: 5px;
+}
+window.nautilus-window .floating-bar {
+  border-radius: 8px; margin: 4px; padding: 2px 8px;
+  min-height: 20px; background-image: none;
+  background-color: @window_bg_color; color: @window_fg_color;
+  box-shadow: 0 1px 4px alpha(black, 0.16);
+}
+window.nautilus-window #NautilusPathBar,
+window.nautilus-window headerbar .linked {
+  border-radius: 12px; padding: 3px; background-image: none;
+  background-color: alpha(@window_fg_color, 0.06); box-shadow: none;
+}
+window.nautilus-window #NautilusPathBar button,
+window.nautilus-window headerbar .linked button {
+  border-radius: 9px; margin: 0; background-image: none;
+  background-color: transparent; box-shadow: none;
+}
+window.nautilus-window #NautilusPathBar button:hover,
+window.nautilus-window headerbar .linked button:hover,
+window.nautilus-window headerbar .linked button:checked {
+  background-color: alpha(@window_fg_color, 0.12);
+}
+"""
             original = base["files"]["css"]
             initial = b""
             if original and "link" in original:
@@ -203,12 +240,15 @@ class Resources:
             files["preview"] = ('#!/bin/sh\nexec "' + str(self.program) + '" --preview "$1"\n').encode()
         if WIDGET in sources:
             cfg = {k:f[k] for k in (*WIDGETS,"glass_quick","glass_notifications","glass_menus")}
+            if f["studio_dock"]:
+                cfg.update({k:f[k] for k in ("dock_dodge","dock_previews","dock_reorder","dock_show_apps","dock_all_monitors")})
+                cfg.update(sliders,glass_dock=f["glass_dock"],bounce=f["bounce"])
             cfg["city"] = self.city.read_text().strip() if f["weather"] else ""
             files["widgets"] = json.dumps(cfg).encode()
         for key,content in files.items():
             replace(self.paths[key],content,0o755 if key=="preview" else 0o600)
         if WIDGET in sources:
-            if self.platform.set_extension(WIDGET,True)=="login-required":
+            if self.platform.set_extension(WIDGET,True)=="login-required" or upgrade:
                 pending.append(WIDGET)
         elif "widgets" in previous:
             self.platform.restore_extensions(base["widget"])
