@@ -38,3 +38,24 @@ check(favoriteIndex(favorites,'a','c',true)===2,'move to end');
 check(favoriteIndex(favorites,'c','a',false)===0,'move to beginning');
 check(favoriteIndex(favorites,'a','b',false)===0,'no change');
 check(favoriteIndex(favorites,'c','x',false)===-1,'outside favorites');
+
+import {dockSize} from '../desktop_studio/motion.js';
+for (const unit of [1,1.25,1.5,2]) {
+    for (const width of [80,320,640,1280,1920]) {
+        for (const count of [1,8,18,40]) {
+            const sizing=dockSize(width,count,48,unit);
+            if (!sizing) {
+                check(Math.floor((width-40*unit)/count)<22*unit,'fallback only when too narrow');
+                continue;
+            }
+            check(sizing.width<=width-24*unit,'scaled padding fits');
+            check(sizing.room>=8*unit,'room stays positive');
+            check(sizing.pitch>=22*unit,'minimum pitch');
+            check(sizing.size>=16*unit,'minimum icon');
+            check(sizing.width+ sizing.room+16*unit===width,'room budget');
+        }
+    }
+}
+check(dockSize(600,12,48,2)===null,'crowded primary fallback');
+check(dockSize(1920,12,48,2)!==null,'secondary still fits');
+print('PASS scaled sizing and crowded monitor fallback');

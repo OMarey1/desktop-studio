@@ -7,8 +7,8 @@ import time
 
 
 def instrument(entry, code, mode):
-    if mode=="dual":
-        script=Path(__file__).with_name('dual.js').read_text()
+    if mode in ("dual","launch"):
+        script=Path(__file__).with_name("dual.js" if mode=="dual" else "launch_probe.js").read_text()
         entry.write_text(code.replace('this._dock.start();','this._dock.start();\n'+script))
         return
     if mode=="stock":
@@ -42,6 +42,28 @@ export default class Observer {enable() {} disable() {}}"""
 
 def exercise(mode, shell_pid):
     assert os.environ["XDG_RUNTIME_DIR"]==str(Path.home()) and str(Path.home()).startswith('/tmp/')
+    if mode == "launch":
+        import json
+        def wait_for(name):
+            path = Path.home()/name
+            for _ in range(150):
+                if path.exists():
+                    return path.read_text()
+                time.sleep(.1)
+            raise RuntimeError("Studio launch probe timed out at "+name)
+        wait_for("launch-ready")
+        proc = subprocess.Popen([Path.home()/".local/bin/desktop-studio"],
+            env=dict(os.environ, GDK_BACKEND="wayland", WAYLAND_DISPLAY="test-bay"))
+        try:
+            (Path.home()/"studio-pid").write_text(str(proc.pid))
+            result = json.loads(wait_for("launch-result"))
+            print("Studio launch", result, flush=True)
+            assert result["frames"] and result["ready"] and result["apps"] == 1
+            assert result["overlaps"] == 0, "Duplicate dock during Studio launch"
+        finally:
+            proc.terminate()
+            proc.wait(timeout=5)
+        return
     proc=subprocess.Popen([sys.executable,'-c',"""
 import gi
 gi.require_version('Gtk','4.0')

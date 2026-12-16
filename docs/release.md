@@ -11,6 +11,16 @@ OMarey1 owns upstream branch creation, integration, tags and publication. For th
 - [ ] Exercise Files, Settings, Zen Browser, ChatGPT Desktop, terminal and GTK sample applications. Compare Shell logs for new errors.
 - [ ] Document the hardware performance run below. Record unsupported configurations explicitly.
 
+## Post-RC.1 review
+
+The RC.1 tag reproduced overlapping dock actors in 26 of 33 sampled frames when the settings application opened in a fresh isolated session. Three runs after the handoff change recorded zero overlaps in 31, 31 and 30 frames. Each found one running Desktop Studio item. See the [launch regression probe](aurora.md#duplicate-dock-and-gesture-diagnostics).
+
+A headless Intel GPU run on GNOME Shell 50 recorded 178 hover intervals at 16.66 ms median and 17.07 ms p95. The same Shell process sampled for 12 seconds per state used 0.17% of one logical core and 249.2 MiB RSS with Aurora, then 0.42% and 251.2 MiB after restoration. These are whole-process samples. They do not establish the cost of Aurora relative to a clean login. Matched five-window runs with and without Aurora both logged 213 Ubuntu Dock theme-node warnings.
+
+The maintainer confirmed that opening Desktop Studio after a fresh Wayland login no longer duplicated the dock. Backup and Undo verification succeeded after login. One delayed touchpad hold event occurred during startup. No further input errors appeared during the launch check.
+
+**v0.2.0 scope.** The stable release targets Ubuntu 26.04 with GNOME 50 on Wayland. Physical mixed-DPI setups, sustained performance and battery tests, the complete accessibility and application matrix, and extended login and gesture testing remain outstanding. Unchecked items above are not certified.
+
 ## Local preview evidence
 
 Ubuntu 26.04.1, GNOME Shell 50.1, Intel Iris Xe, headless Wayland. Two virtual displays (1440×900 and 1152×768) passed window movement, alignment, removal and return. The Magic Lamp v25 probe measured horizontal centers of 2103 and 2132 logical pixels on the second screen with Show Apps enabled and disabled respectively. Each matched the displayed icon within one pixel.

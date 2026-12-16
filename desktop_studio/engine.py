@@ -157,7 +157,8 @@ class Engine:
         return result
 
     def check_baselines(self, state):
-        if self.journal.exists() or state["touched"] or any(state["applied"]["features"].values()):
+        if (self.journal.exists() or state.get("undo") or "managed" in state
+                or state["touched"] or any(state["applied"]["features"].values())):
             if not (self.original/"manifest.json").is_file():
                 raise RuntimeError("Missing original backup. Recover a trusted export first.")
             if self.extra and ("managed" in state or self.journal.exists()) and not self.extra.original.is_dir():
@@ -182,6 +183,9 @@ class Engine:
         if hashlib.sha256(content).hexdigest() != digest:
             raise RuntimeError("The original backup failed its integrity check; no changes were made")
         baseline = json.loads(content)
+        if self.extra and ("extra" in baseline or "managed" in self.read_state()):
+            if not self.extra.original.is_dir():
+                raise RuntimeError("Missing supplemental backup. Recover a trusted export first.")
         if self.extra and self.extra.original.exists():
             extra = self.extra.get()
             baseline["singles"].update(extra["settings"])
@@ -196,6 +200,7 @@ class Engine:
         return baseline["singles"].get(path)
 
     def begin(self, operation, touched, before):
+        self.check_baselines(before)
         directory = self.directory / "operations" / uuid_module.uuid4().hex
         snapshot = self.snapshot(directory)
         journal = {"operation": operation, "directory": str(directory), "touched": touched,
@@ -523,6 +528,7 @@ class Engine:
             before = self.read_state()
             if not before.get("undo"):
                 raise RuntimeError("There is no previous change to undo.")
+            self.check_baselines(before)
             target = Path(before["undo"])
             verify(target)
             history = json.loads((target/"history.json").read_text())

@@ -11,6 +11,8 @@ if __name__=="__main__" and "--inside" not in sys.argv:
             env.pop(key,None)
         if "--windows" in sys.argv:
             env["STUDIO_WINDOW_TEST"]="stock" if "--stock" in sys.argv else "studio"
+        if "--launch-studio" in sys.argv:
+            env["STUDIO_WINDOW_TEST"]="launch"
         if "--dual" in sys.argv:
             env["STUDIO_WINDOW_TEST"]="dual"
             if "--lamp" in sys.argv:
@@ -35,6 +37,10 @@ if __name__=="__main__":
     for key,setting in {"dock-position":"'BOTTOM'","dock-fixed":"false",
                         "extend-height":"false","dash-max-icon-size":"36"}.items():
         subprocess.run(["gsettings","set","org.gnome.shell.extensions.dash-to-dock",key,setting],check=True)
+    if os.getenv("STUDIO_WINDOW_TEST") == "launch":
+        subprocess.run([sys.executable, "install.py"], check=True)
+        if not os.getenv("STUDIO_TEST_AUTOHIDE"):
+            subprocess.run(["gsettings","set","org.gnome.shell.extensions.dash-to-dock","dock-fixed","true"],check=True)
     e.platform.set_extension(UBUNTU_DOCK,True)
     keys=[ENABLED_KEY,DISABLED_KEY,"/org/gnome/shell/favorite-apps"]
     baseline=[e.platform.read(k) for k in keys]
@@ -281,6 +287,8 @@ if __name__=="__main__":
             exercise(window_test,shell.pid)
             e.restore_original()
             assert [e.platform.read(k) for k in keys]==baseline
+            assert not entry.exists() and not e.extra.paths["widgets"].exists()
+            assert e.platform.extension_info()[UBUNTU_DOCK]["state"]==1
             sys.exit(0)
         probe = Path.home()/"probe.json"
         if os.getenv("STUDIO_TEST_GPU"):

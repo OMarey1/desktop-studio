@@ -4,6 +4,16 @@ Changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 
 ## Unreleased
 
+## [0.2.0](https://github.com/OMarey1/desktop-studio/releases/tag/v0.2.0) — 2026-12-16
+
+The first stable Aurora release includes the opt-in Studio Dock, GPU refraction, gesture transitions, Show Apps and per-display controls introduced in RC.1. The following fixes complete the release.
+
+- Keep Ubuntu Dock hidden while Studio Dock refreshes the running app list after login. Restore native controls on fallback and teardown.
+- Reserve scaled padding on crowded displays and keep tracking app windows when only the secondary dock fits.
+- Load Shell preferences asynchronously and cancel stale reads and weather requests on teardown.
+- Reject incomplete rollback records, damaged snapshot inventories and missing required baselines before changing settings.
+- Check cached Studio extension metadata and file lists, reject linked ownership markers and restore the old asset tree if a replacement rename fails.
+
 ## [0.2.0-rc.1](https://github.com/OMarey1/desktop-studio/releases/tag/v0.2.0-rc.1) — 2026-12-16
 
 - Add **All displays** with per-screen layout, hiding, fullscreen handling and live display changes.

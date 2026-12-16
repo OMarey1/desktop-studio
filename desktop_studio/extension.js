@@ -22,13 +22,28 @@ export default class Bay extends Extension {
     }
 
     _load() {
-        this._clear();
-        let options;
-        try {
-            options = JSON.parse(new TextDecoder().decode(this._file.load_contents(null)[1]));
-        } catch {
-            return;
-        }
+        // A slow read must never resurrect an old dock after a later reload
+        // or extension disable. Keep the current actors until the read ends.
+        this._read?.cancel();
+        const read = new Gio.Cancellable();
+        this._read = read;
+        this._file.load_contents_async(read, (file, result) => {
+            if (read !== this._read) return;
+            this._read = null;
+            try {
+                const [, bytes] = file.load_contents_finish(result);
+                const options = JSON.parse(new TextDecoder().decode(bytes));
+                this._clear();
+                this._apply(options);
+            } catch (error) {
+                this._clear();
+                if (!error.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
+                    console.warn('Studio settings unavailable. Restored native controls.');
+            }
+        });
+    }
+
+    _apply(options) {
         if (options.studio_dock) {
             this._dock = new StudioDock(options);
             try { this._dock.start(); }
@@ -80,17 +95,22 @@ export default class Bay extends Extension {
                 refresh = Date.now() + 1800000;
                 weather.text = options.city;
                 const url = 'https://wttr.in/' + encodeURIComponent(options.city) + '?format=%c+%t';
-                const p = Gio.Subprocess.new(['/usr/bin/curl','-fsS','--max-time','8','--max-filesize','256',url], Gio.SubprocessFlags.STDOUT_PIPE);
-                p.communicate_utf8_async(null,null,(proc,res) => {
-                    if (this._box !== box)
-                        return;
-                    try {
-                        const value = proc.communicate_utf8_finish(res)[1].trim();
-                        weather.text += '  ' + (value || 'Offline');
-                    } catch {
-                        weather.text += '  Offline';
-                    }
-                });
+                try {
+                    const request = Gio.Subprocess.new(['/usr/bin/curl','-q','-fsS','--max-time','8','--max-filesize','256',url], Gio.SubprocessFlags.STDOUT_PIPE);
+                    this._weather = request;
+                    request.communicate_utf8_async(null,null,(proc,res) => {
+                        if (this._weather !== request) return;
+                        this._weather = null;
+                        let value = '';
+                        try {
+                            const [, output] = proc.communicate_utf8_finish(res);
+                            if (proc.get_successful()) value = output.trim();
+                        } catch { /* Keep the offline state. */ }
+                        weather.text = options.city + '  ' + (value || 'Offline');
+                    });
+                } catch {
+                    weather.text = options.city + '  Offline';
+                }
             }
             return GLib.SOURCE_CONTINUE;
         };
@@ -99,6 +119,8 @@ export default class Bay extends Extension {
     }
 
     _clear() {
+        this._weather?.force_exit();
+        this._weather = null;
         this._dock?.destroy();
         this._dock = null;
         Main.panel.remove_style_class_name('studio-bay');
@@ -112,6 +134,8 @@ export default class Bay extends Extension {
     }
 
     disable() {
+        this._read?.cancel();
+        this._read = null;
         if (this._reload) GLib.Source.remove(this._reload);
         this._reload=0;
         this._monitor?.cancel();

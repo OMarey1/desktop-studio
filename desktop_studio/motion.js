@@ -49,3 +49,13 @@ export function favoriteIndex(order, id, target, after) {
     const index=remaining.indexOf(target);
     return index<0 ? -1 : index+Number(after);
 }
+
+// Stage-unit sizing includes the plate padding and a scaled outer gutter.
+export function dockSize(monitorWidth, count, iconSize, unit) {
+    if (count <= 0 || unit <= 0) return null;
+    const pitch = Math.min((iconSize+10)*unit, Math.floor((monitorWidth-40*unit)/count));
+    if (pitch < 22*unit) return null;
+    const size = Math.max(16*unit,pitch-10*unit);
+    const width = count*pitch+16*unit;
+    return {pitch,size,width,height:size+20*unit,room:monitorWidth-width-16*unit};
+}
